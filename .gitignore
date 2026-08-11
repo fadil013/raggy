@@ -1,0 +1,59 @@
+# Ignore env containing secrets
+.env
+.env.*
+!.env.example
+.venv
+.envrc
+
+# Virtual environments
+env/
+venv/
+.venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Generated report outputs (the server auto-creates these dirs at runtime)
+# No leading slash -> ignores an "outputs" dir at ANY depth (root and backend/outputs).
+outputs/
+# Runtime report-history store (auto-created by ReportStore; never commit generated reports)
+reports.json
+*.json.tmp
+*.lock
+dist/
+raggy.egg-info/
+*.egg-info/
+
+# Local research documents
+my-docs/
+
+# Local screenshots / scratch
+ss/
+screenshots/
+
+# Python caches
+**/__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+
+# Node / frontend
+node_modules
+package-lock.json
+.next/
+
+# Editors / OS
+.idea
+.vscode/launch.json
+.DS_Store
+*.swp
+/.history
+
+# Logs
+logs/
+*.orig
+*.log
+server_log.txt
+
+# Claude Code local config
+.claude/

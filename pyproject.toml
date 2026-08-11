@@ -1,0 +1,22 @@
+[project]
+name = "raggy"
+version = "1.0.0"
+description = "Raggy is an autonomous AI research agent that plans, searches the web, curates real sources, and writes source-grounded reports with live charts and analytics."
+authors = [{ name = "Fadil Awan" }]
+license = { text = "Apache-2.0" }
+readme = "README.md"
+requires-python = ">=3.11"
+keywords = ["ai", "agent", "research", "rag", "llm", "autonomous-agent", "deep-research"]
+# Single source of truth: dependencies are read from requirements.txt so that
+# `pip install .` and `pip install -r requirements.txt` resolve identically.
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["raggy"]

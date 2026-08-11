@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <title>Raggy · Deep Research Agent</title>
+    <meta name="description" content="Raggy is an autonomous deep-research agent that delivers source-backed reports from across the web.">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#050505">
+    <link rel="icon" href="./static/favicon.ico">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Sora:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="/site/styles.css?v=35" />
+</head>
+
+<body>
+    <!-- Starfield: 2 CSS layers drifting left->right via transform ONLY (GPU
+         compositor) => 0% CPU (no JS loop / Canvas / WebGL), negligible GPU. Frozen
+         when the tab is hidden; static on mobile. pointer-events:none. -->
+    <div class="ambient-glow" aria-hidden="true"></div>
+    <div class="horizon-glow" aria-hidden="true"></div>
+    <div class="starfield" aria-hidden="true">
+        <div class="star-layer stars-far"></div>
+        <div class="star-layer stars-mid"></div>
+        <div class="star-layer stars-near"></div>
+    </div>
+
+    <!-- Left navigation rail -->
+    <aside class="side-rail" aria-label="Primary navigation">
+        <button type="button" class="rail-logo" id="railLogo" title="Raggy home" aria-label="Raggy home">R</button>
+        <nav class="rail-nav">
+            <button type="button" class="rail-item is-active" id="railHome" title="Home">
+                <i class="fas fa-house" aria-hidden="true"></i><span>Home</span>
+            </button>
+            <button type="button" class="rail-item" id="railHistory" title="Research history">
+                <i class="fas fa-clock-rotate-left" aria-hidden="true"></i><span>History</span>
+            </button>
+            <button type="button" class="rail-item" id="railStatus" title="Connection status">
+                <i class="fas fa-signal" aria-hidden="true"></i><span>Status</span>
+            </button>
+            <button type="button" class="rail-item" id="railSettings" title="Advanced options">
+                <i class="fas fa-gear" aria-hidden="true"></i><span>Settings</span>
+            </button>
+        </nav>
+    </aside>
+
+    <!-- App header -->
+    <header class="app-header">
+        <div class="brand" aria-label="Raggy · Deep Research Agent">
+            <span class="brand-logo" aria-hidden="true">R</span>
+            <div class="brand-text">
+                <span class="brand-title">Raggy</span>
+                <span class="brand-sub">Deep Research Agent</span>
+            </div>
+        </div>
+        <div class="nav-buttons">
+            <div id="historyPanelOpenBtn" class="top-history-button" role="button" tabindex="0">
+                <i class="fas fa-clock-rotate-left"></i> <span>History</span>
+            </div>
+            <div id="websocketPanelOpenBtn" class="top-websocket-button" role="button" tabindex="0">
+                <i class="fas fa-signal"></i> <span>Status</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- WebSocket Status Panel -->
+    <div class="websocket-panel" id="websocketPanel">
+        <div class="websocket-panel-header">
+            <h3><i class="fas fa-plug"></i> Connection Status</h3>
+            <div class="websocket-panel-actions">
+                <button id="websocketPanelToggle" class="websocket-action-btn" title="Close panel">
+                    <i class="fas fa-chevron-left"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Decorative radar (pure CSS, sweep is a single rotating transform) -->
+        <div class="radar" aria-hidden="true">
+            <span class="radar-ring"></span>
+            <span class="radar-ring"></span>
+            <span class="radar-ring"></span>
+            <span class="radar-cross"></span>
+            <span class="radar-sweep"></span>
+            <span class="radar-core">R</span>
+        </div>
+
+        <div class="websocket-status">
+            <div class="status-item">
+                <span class="status-label">Connection:</span>
+                <span class="status-value" id="connectionStatus">Disconnected</span>
+                <span class="status-indicator" id="connectionIndicator"></span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">Research:</span>
+                <span class="status-value" id="researchStatus">Inactive</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">Connected for:</span>
+                <span class="status-value" id="connectionDuration">-</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">Last activity:</span>
+                <span class="status-value" id="lastActivity">-</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">ReadyState:</span>
+                <span class="status-value" id="readyState">-</span>
+            </div>
+            <div class="status-divider"></div>
+            <div class="status-item">
+                <span class="status-label">Connection attempts:</span>
+                <span class="status-value" id="connectionAttempts">0</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">Messages received:</span>
+                <span class="status-value" id="messagesReceived">0</span>
+            </div>
+            <div class="status-divider"></div>
+            <div class="status-item">
+                <span class="status-label">Current task:</span>
+                <span class="status-value" id="currentTask">-</span>
+            </div>
+        </div>
+        <div class="ws-systems">
+            <span class="ws-systems-dot"></span> All systems operational
+        </div>
+    </div>
+
+    <!-- Conversation History Panel -->
+    <div class="history-panel" id="historyPanel">
+        <div class="history-panel-header">
+            <h3><i class="fas fa-clock-rotate-left"></i> Research History</h3>
+            <div class="history-panel-actions">
+                <button id="historyPanelToggle" class="history-action-btn" title="Close panel">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+        </div>
+        <div class="history-panel-search">
+            <input type="text" id="historySearch" placeholder="Search research history...">
+            <button id="historySearchBtn" class="history-action-btn" title="Search">
+                <i class="fas fa-search"></i>
+            </button>
+        </div>
+        <div class="history-panel-filters">
+            <select id="historySortOrder">
+                <option value="newest">Newest First</option>
+                <option value="oldest">Oldest First</option>
+            </select>
+            <!-- JS will add Import/Export/Debug buttons here -->
+            <button id="historyClearBtn" class="history-action-btn" title="Clear all history">
+                <i class="fas fa-trash-alt"></i>
+            </button>
+        </div>
+        <div class="history-panel-entries" id="historyEntries">
+            <!-- Entries will be populated dynamically -->
+        </div>
+    </div>
+
+    <main class="container" id="form">
+        <!-- Search-first composer (advanced options tucked away) -->
+        <section class="search-hero">
+            <h1>What do you want to <span class="accent">research?</span></h1>
+            <p class="search-sub">Ask anything. Raggy searches the web and writes a source-backed report with citations.</p>
+
+            <form method="POST" id="researchForm">
+                <div class="composer">
+                    <textarea id="task" name="task" class="highlight-connection" placeholder="Ask Raggy to research anything…" required autocomplete="on" rows="1"></textarea>
+                    <div class="composer-footer">
+                        <div class="mode-select">
+                            <i class="fas fa-bolt"></i>
+                            <select name="report_type" id="report_type" class="highlight-connection" required aria-label="Report type">
+                                <option value="research_report">Summary · Fast</option>
+                                <option value="detailed_report">Detailed · In-depth</option>
+                                <option value="deep">Deep Research</option>
+                                <option value="resource_report">Resource list</option>
+                            </select>
+                        </div>
+                        <button type="submit" id="submitButton" class="send-btn" aria-label="Start research" title="Start research (Enter)">
+                            <i class="fas fa-arrow-up"></i>
+                        </button>
+                    </div>
+                </div>
+                <input type="radio" name="agent" id="autoAgent" value="Auto Agent" checked hidden>
+
+                <div class="suggestions">
+                    <button type="button" class="suggestion" data-q="Compare the top AI GPUs of 2025 — NVIDIA H100, H200, B200, and AMD MI300X — by memory (GB), FP16 performance (TFLOPS), and launch price (USD). Present the specs in a comparison table.">Compare 2025 AI GPUs</button>
+                    <button type="button" class="suggestion" data-q="Compare the 7 largest economies in 2025 by GDP (trillion USD), population (millions), and GDP per capita (USD). Present a comparison table.">Largest economies 2025</button>
+                    <button type="button" class="suggestion" data-q="Compare the 6 best-selling electric cars of 2025 by driving range (miles), 0-60 mph time (seconds), and starting price (USD). Present a comparison table.">Best electric cars 2025</button>
+                </div>
+
+                <details class="advanced">
+                    <summary><i class="fas fa-sliders"></i> Advanced options</summary>
+                    <div class="advanced-grid">
+                        <div class="field-row">
+                            <div class="form-group">
+                                <label for="tone" class="agent-question">Tone</label>
+                                <select name="tone" id="tone" class="form-control highlight-connection" required>
+                                    <option value="Objective">Objective - Impartial and unbiased presentation of facts and findings</option>
+                                    <option value="Formal">Formal - Adheres to academic standards with sophisticated language and structure</option>
+                                    <option value="Analytical">Analytical - Critical evaluation and detailed examination of data and theories</option>
+                                    <option value="Persuasive">Persuasive - Convincing the audience of a particular viewpoint or argument</option>
+                                    <option value="Informative">Informative - Providing clear and comprehensive information on a topic</option>
+                                    <option value="Explanatory">Explanatory - Clarifying complex concepts and processes</option>
+                                    <option value="Descriptive">Descriptive - Detailed depiction of phenomena, experiments, or case studies</option>
+                                    <option value="Critical">Critical - Judging the validity and relevance of the research and its conclusions</option>
+                                    <option value="Comparative">Comparative - Juxtaposing different theories, data, or methods to highlight differences and similarities</option>
+                                    <option value="Speculative">Speculative - Exploring hypotheses and potential implications or future research directions</option>
+                                    <option value="Reflective">Reflective - Considering the research process and personal insights or experiences</option>
+                                    <option value="Narrative">Narrative - Telling a story to illustrate research findings or methodologies</option>
+                                    <option value="Humorous">Humorous - Light-hearted and engaging, usually to make the content more relatable</option>
+                                    <option value="Optimistic">Optimistic - Highlighting positive findings and potential benefits</option>
+                                    <option value="Pessimistic">Pessimistic - Focusing on limitations, challenges, or negative outcomes</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="report_source" class="agent-question">Research sources</label>
+                                <select name="report_source" id="report_source" class="form-control highlight-connection" required>
+                                    <option value="web">The Web</option>
+                                    <option value="local">My Documents</option>
+                                    <option value="hybrid">Hybrid</option>
+                                    <option value="azure">Azure storage</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="field-row">
+                            <div class="form-group">
+                                <label for="maxSearchResults" class="agent-question">Websites per query</label>
+                                <input type="number" class="form-control highlight-connection" id="maxSearchResults" name="max_search_results" min="1" max="20" value="5">
+                                <small class="field-hint text-muted">Number of websites scraped per search query (default: 5).</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="queryDomains" class="form-label agent-question">Query domains (optional)</label>
+                                <input type="text" class="form-control highlight-connection" id="queryDomains" name="query_domains" placeholder="techcrunch.com, forbes.com" autocomplete="on">
+                                <small class="field-hint text-muted">Restrict search to specific domains, separated by commas.</small>
+                            </div>
+                        </div>
+
+                        <!-- MCP Configuration Section -->
+                        <div class="mcp-section">
+                            <div class="mcp-header">
+                                <label for="mcpEnabled" class="form-label">
+                                    <input type="checkbox" id="mcpEnabled" name="mcp_enabled" class="mcp-toggle">
+                                    Enable MCP (Model Context Protocol)
+                                </label>
+                                <button type="button" id="mcpInfoBtn" class="mcp-info-btn" title="Learn about MCP">
+                                    <i class="fas fa-info-circle"></i>
+                                </button>
+                            </div>
+                            <small class="text-muted">Connect to external tools and data sources through MCP servers</small>
+
+                            <div id="mcpConfigSection" class="mcp-config-section" style="display: none;">
+                                <div class="mcp-presets">
+                                    <label class="form-label">Quick connect</label>
+                                    <div class="preset-buttons">
+                                        <button type="button" class="btn btn-outline-secondary btn-sm preset-btn" data-preset="github">
+                                            <i class="fab fa-github"></i> GitHub
+                                        </button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm preset-btn" data-preset="tavily">
+                                            <i class="fas fa-search"></i> Tavily Web Search
+                                        </button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm preset-btn" data-preset="filesystem">
+                                            <i class="fas fa-folder"></i> Local Files
+                                        </button>
+                                    </div>
+                                    <small class="text-muted">Pick a tool to connect Raggy to it. That's the whole setup.</small>
+                                </div>
+
+                                <details class="mcp-advanced">
+                                    <summary><i class="fas fa-code"></i> Edit configuration (advanced)</summary>
+                                <div class="mcp-config-group">
+                                    <label for="mcpConfig" class="form-label">MCP Servers Configuration</label>
+                                    <textarea id="mcpConfig" name="mcp_config" class="form-control mcp-config-textarea" rows="8" placeholder="Paste your MCP servers configuration as JSON array...">[]</textarea>
+                                    <div class="mcp-config-status">
+                                        <span id="mcpConfigStatus" class="mcp-status-text">Valid JSON ✓</span>
+                                        <button type="button" id="mcpFormatBtn" class="btn btn-sm btn-secondary">
+                                            <i class="fas fa-code"></i> Format JSON
+                                        </button>
+                                    </div>
+                                    <small class="text-muted">
+                                        Paste your MCP servers configuration as a JSON array. Each server should have properties like
+                                        <code>name</code>, <code>command</code>, <code>args</code>, and optional <code>env</code> variables.
+                                        <a href="#" id="mcpExampleLink">See example →</a>
+                                    </small>
+                                </div>
+                                </details>
+                            </div>
+                        </div>
+                    </div>
+                </details>
+            </form>
+        </section>
+
+        <!-- Add JSON button above Research Progress section -->
+        <div class="margin-div" id="jsonButtonContainer" style="display: none; text-align: right; margin-bottom: 10px;">
+            <a id="downloadLinkJsonTop" href="#" class="report-action-btn disabled" target="_blank" rel="noopener noreferrer">
+                <i class="fas fa-file-code"></i> JSON
+            </a>
+        </div>
+
+        <div class="margin-div research-output-container">
+            <h2><div id="modernSpinner" class="modern-spinner"></div> Research Progress <button id="expandOutputBtn" class="expand-button" title="Expand"><i class="fas fa-expand-alt"></i></button></h2>
+            <p>Watch the agent plan, search, read and synthesize your topic in real time.</p>
+            <!-- Indeterminate activity bar: animates only while research is live (driven by #modernSpinner.spinning via CSS :has) -->
+            <div class="progress-track" aria-hidden="true"><span class="progress-fill"></span></div>
+            <div id="output"></div>
+        </div>
+        <div class="images_div">
+            <div id="selectedImagesContainer" style="display: none;"></div>
+        </div>
+        <div class="margin-div report-container">
+            <h2>Research Report
+                <span class="report-badge"><i class="fas fa-circle-check"></i> Completed</span>
+                <button id="copyToClipboardTop" class="icon-button" title="Copy" style="display: none;">
+                    <i class="fas fa-copy"></i>
+                </button>
+                <button id="expandReportBtn" class="expand-button" title="Expand">
+                    <i class="fas fa-expand-alt"></i>
+                </button>
+            </h2>
+            <!-- Add download buttons above the report container -->
+            <div class="report-actions" style="display: none;">
+                <a id="downloadLinkTop" href="#" class="report-action-btn disabled" target="_blank" rel="noopener noreferrer">
+                    <i class="fas fa-file-pdf"></i> PDF
+                </a>
+                <a id="downloadLinkWordTop" href="#" class="report-action-btn disabled" target="_blank" rel="noopener noreferrer">
+                    <i class="fas fa-file-word"></i> Word
+                </a>
+                <a id="downloadLinkMdTop" href="#" class="report-action-btn disabled" target="_blank" rel="noopener noreferrer">
+                    <i class="fas fa-file-lines"></i> Markdown
+                </a>
+            </div>
+            <div id="reportContainer"></div>
+            <div id="reportActions" style="display: none;">
+                <div class="alert alert-info" role="alert" id="status"></div>
+            </div>
+        </div>
+
+        <!-- Chat Container -->
+        <div class="margin-div chat-container" id="chatContainer" style="display: none;">
+            <h2><i class="fas fa-comments"></i> Chat with AI about this research <button id="expandChatBtn" class="expand-button" title="Expand"><i class="fas fa-expand-alt"></i></button></h2>
+            <p class="text-muted">Ask questions about the research report to get more insights</p>
+            <div id="chatMessages" class="chat-messages"></div>
+            <div class="chat-input-container">
+                <textarea id="chatInput" class="form-control chat-input" placeholder="Ask a question about this research..." rows="2"></textarea>
+                <button id="voiceInputBtn" class="btn btn-secondary" title="Use voice input">
+                    <i class="fas fa-microphone"></i>
+                </button>
+                <button id="sendChatBtn" class="btn btn-primary">
+                    <i class="fas fa-paper-plane"></i> Send
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <!-- Document viewer: opens PDF / Word / Markdown as a panel on the LEFT, same page -->
+    <div class="doc-viewer" id="docViewer" aria-hidden="true">
+        <div class="doc-viewer-head">
+            <span class="doc-viewer-title" id="docViewerTitle"><i class="fas fa-file-lines"></i> <span>Document</span></span>
+            <div class="doc-viewer-actions">
+                <a class="doc-viewer-dl" id="docViewerDownload" href="#" target="_blank" rel="noopener noreferrer"><i class="fas fa-download"></i> Download</a>
+                <button class="doc-viewer-close" id="docViewerClose" title="Close" aria-label="Close"><i class="fas fa-xmark"></i></button>
+            </div>
+        </div>
+        <div class="doc-viewer-body" id="docViewerBody"></div>
+    </div>
+
+    <!-- Sticky Downloads Bar -->
+    <div class="sticky-downloads-bar" id="stickyDownloadsBar">
+        <div class="download-buttons-container">
+            <a id="copyToClipboard" class="download-option-btn disabled">
+                <i class="fas fa-copy"></i> Copy (Markdown)
+            </a>
+            <a id="downloadLinkMd" href="#" class="download-option-btn disabled" target="_blank" rel="noopener noreferrer">
+                <i class="fas fa-file-lines"></i> Markdown
+            </a>
+            <a id="downloadLink" href="#" class="download-option-btn disabled" target="_blank" rel="noopener noreferrer">
+                <i class="fas fa-file-pdf"></i> PDF
+            </a>
+            <a id="downloadLinkWord" href="#" class="download-option-btn disabled" target="_blank" rel="noopener noreferrer">
+                <i class="fas fa-file-word"></i> Word
+            </a>
+            <a id="downloadLinkJson" href="#" class="download-option-btn disabled" target="_blank" rel="noopener noreferrer">
+                <i class="fas fa-file-code"></i> Log (JSON)
+            </a>
+        </div>
+    </div>
+
+    <footer>
+        <p>
+            <a target="_blank" rel="noopener noreferrer" href="https://fadil-awan.vercel.app">Portfolio</a> |
+            <a target="_blank" rel="noopener noreferrer" href="https://github.com/fadil013">GitHub</a> |
+            <a target="_blank" rel="noopener noreferrer" href="https://www.linkedin.com/in/fadil-awan-821bb9282/">LinkedIn</a>
+        </p>
+        <p>Raggy &copy; 2026 &middot; built by Fadil Awan</p>
+    </footer>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/showdown/1.9.1/showdown.min.js"></script>
+    <script src="/site/scripts.js"></script>
+    <script>
+        // Auto-grow the composer textarea; Enter submits, Shift+Enter = newline (like Claude).
+        const taskTextarea = document.getElementById('task');
+        const researchForm = document.getElementById('researchForm');
+        if (taskTextarea) {
+            const resizeTextarea = () => {
+                taskTextarea.style.height = 'auto';
+                taskTextarea.style.height = Math.max(taskTextarea.scrollHeight, 52) + 'px';
+            };
+            taskTextarea.style.overflowY = 'hidden';
+            taskTextarea.addEventListener('input', resizeTextarea);
+            taskTextarea.addEventListener('focus', resizeTextarea);
+            taskTextarea.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    if (taskTextarea.value.trim() && researchForm) {
+                        if (researchForm.requestSubmit) researchForm.requestSubmit();
+                        else researchForm.dispatchEvent(new Event('submit', { cancelable: true }));
+                    }
+                }
+            });
+            resizeTextarea();
+        }
+
+        // Example prompts fill the composer.
+        document.querySelectorAll('.suggestion').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                if (!taskTextarea) return;
+                taskTextarea.value = btn.getAttribute('data-q') || btn.textContent.trim();
+                taskTextarea.dispatchEvent(new Event('input'));
+                taskTextarea.focus();
+            });
+        });
+
+        // Left rail navigation. These only trigger the existing controls that
+        // scripts.js already wired up (no functional logic is duplicated here).
+        (function () {
+            const rail = {
+                home: document.getElementById('railHome'),
+                history: document.getElementById('railHistory'),
+                status: document.getElementById('railStatus'),
+                settings: document.getElementById('railSettings'),
+            };
+            const logo = document.getElementById('railLogo');
+            const setActive = (key) => {
+                Object.entries(rail).forEach(([k, el]) => {
+                    if (el) el.classList.toggle('is-active', k === key);
+                });
+            };
+            const goHome = () => {
+                setActive('home');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                if (taskTextarea) setTimeout(() => taskTextarea.focus(), 320);
+            };
+            logo && logo.addEventListener('click', goHome);
+            rail.home && rail.home.addEventListener('click', goHome);
+            rail.history && rail.history.addEventListener('click', (e) => {
+                // stopPropagation so this click doesn't reach the document
+                // "click-outside closes panel" listener and instantly re-close it.
+                e.stopPropagation();
+                setActive('history');
+                document.getElementById('historyPanelOpenBtn').click();
+            });
+            rail.status && rail.status.addEventListener('click', (e) => {
+                e.stopPropagation();
+                setActive('status');
+                document.getElementById('websocketPanelOpenBtn').click();
+            });
+            rail.settings && rail.settings.addEventListener('click', () => {
+                setActive('settings');
+                const adv = document.querySelector('details.advanced');
+                if (adv) {
+                    adv.open = true;
+                    adv.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            });
+            // When a side panel is closed, fall back to Home as the active view.
+            const back = () => setActive('home');
+            document.getElementById('historyPanelToggle')?.addEventListener('click', back);
+            document.getElementById('websocketPanelToggle')?.addEventListener('click', back);
+        })();
+
+        // Freeze the starfield drift (and progress bar) when the tab is hidden so
+        // nothing runs at all while you're on another tab.
+        document.addEventListener('visibilitychange', () => {
+            document.body.classList.toggle('stars-paused', document.hidden);
+        });
+
+        // Claude-style: click the dimmed area outside an expanded artifact panel to close it.
+        document.addEventListener('click', (e) => {
+            const panel = document.querySelector('.expanded-view');
+            if (!panel || panel.contains(e.target)) return;
+            const btn = panel.querySelector('.expand-button');
+            if (btn) btn.click();
+        });
+
+        // Swap the research engine's emoji prefixes (in progress logs + report) for
+        // clean Font Awesome icons. Frontend-only; the backend text is untouched.
+        (function () {
+            const MAP = {
+                '🔎': 'fa-magnifying-glass', '🔍': 'fa-magnifying-glass', '🌐': 'fa-globe',
+                '🤔': 'fa-lightbulb', '🧠': 'fa-brain', '📚': 'fa-book-open', '📖': 'fa-book-open',
+                '🖼️': 'fa-image', '🖼': 'fa-image', '✍️': 'fa-pen-nib', '✍': 'fa-pen-nib',
+                '📝': 'fa-file-lines', '📄': 'fa-file-lines', '📑': 'fa-copy', '🗂️': 'fa-folder-open', '📁': 'fa-folder',
+                '💸': 'fa-coins', '💰': 'fa-coins', '🧙‍♂️': 'fa-wand-magic-sparkles', '🧙': 'fa-wand-magic-sparkles',
+                '⚖️': 'fa-scale-balanced', '⚖': 'fa-scale-balanced', '✅': 'fa-circle-check', '☑️': 'fa-square-check',
+                '🔗': 'fa-link', '⚙️': 'fa-gear', '📊': 'fa-chart-column', '📈': 'fa-arrow-trend-up', '📉': 'fa-arrow-trend-down',
+                '🎯': 'fa-bullseye', '💡': 'fa-lightbulb', '🚀': 'fa-rocket', '⭐': 'fa-star', '🌟': 'fa-star',
+                '❓': 'fa-circle-question', '✨': 'fa-wand-magic-sparkles', '🔬': 'fa-microscope', '🏆': 'fa-trophy',
+                '💻': 'fa-laptop-code', '📌': 'fa-thumbtack', '🔑': 'fa-key', '⚡': 'fa-bolt', '📋': 'fa-clipboard-list',
+                '🏅': 'fa-medal', '🥇': 'fa-medal', '🥈': 'fa-medal', '🥉': 'fa-medal', '🎖️': 'fa-medal', '🎖': 'fa-medal',
+                '⚠️': 'fa-triangle-exclamation', '⚠': 'fa-triangle-exclamation', '✔️': 'fa-check', '✔': 'fa-check',
+                '❌': 'fa-circle-xmark', '❗': 'fa-circle-exclamation', '📢': 'fa-bullhorn', '🔥': 'fa-fire',
+                '📅': 'fa-calendar', '🗓️': 'fa-calendar-days', '🤖': 'fa-robot', '💬': 'fa-comment', '🏢': 'fa-building',
+                '🔒': 'fa-lock', '🎓': 'fa-graduation-cap', '🧪': 'fa-flask', '🌱': 'fa-seedling', '📱': 'fa-mobile-screen',
+                '🌍': 'fa-earth-americas', '🌎': 'fa-earth-americas', '🌏': 'fa-earth-asia', '🔔': 'fa-bell',
+                '📦': 'fa-box', '🛠️': 'fa-screwdriver-wrench', '🛠': 'fa-screwdriver-wrench', '🧩': 'fa-puzzle-piece',
+                '🖥️': 'fa-desktop', '🖥': 'fa-desktop', '🖨️': 'fa-print', '🖨': 'fa-print', '⌨️': 'fa-keyboard', '⌨': 'fa-keyboard',
+                '🖱️': 'fa-computer-mouse', '🖱': 'fa-computer-mouse', '💾': 'fa-floppy-disk', '💿': 'fa-compact-disc', '📀': 'fa-compact-disc',
+                '📡': 'fa-satellite-dish', '🛰️': 'fa-satellite', '🛰': 'fa-satellite', '🔋': 'fa-battery-half', '🔌': 'fa-plug', '📶': 'fa-signal',
+                '🗄️': 'fa-database', '🗄': 'fa-database', '⏱️': 'fa-stopwatch', '⏱': 'fa-stopwatch', '⏳': 'fa-hourglass-half', '🕒': 'fa-clock',
+                '💵': 'fa-money-bill', '💲': 'fa-dollar-sign', '🏭': 'fa-industry', '🚗': 'fa-car', '⛽': 'fa-gas-pump', '🔧': 'fa-wrench',
+                '📐': 'fa-ruler-combined', '✓': 'fa-check', '✗': 'fa-xmark', '☀️': 'fa-sun', '☀': 'fa-sun', '🌡️': 'fa-temperature-half',
+                '🌡': 'fa-temperature-half', '🔴': 'fa-circle', '🟢': 'fa-circle', '🔵': 'fa-circle', '🟡': 'fa-circle', '⚫': 'fa-circle', '⚪': 'fa-circle',
+                'ℹ️': 'fa-circle-info', 'ℹ': 'fa-circle-info', '🔓': 'fa-lock-open', '📍': 'fa-location-dot', '⏰': 'fa-clock', '🧭': 'fa-compass',
+                '📊': 'fa-chart-column', '📎': 'fa-paperclip', '🗒️': 'fa-note-sticky', '🗒': 'fa-note-sticky', '🏦': 'fa-building-columns', '🛡️': 'fa-shield-halved', '🛡': 'fa-shield-halved'
+            };
+            // Match EVERY emoji (all pictographs + ZWJ / skin-tone / variation sequences).
+            // Known -> fitting icon; real text symbols (© ® ™) kept; anything else stripped,
+            // so no emoji can EVER slip through whether or not it's in the map above.
+            const KEEP = new Set(['©', '®', '™', '℠']);
+            // Match EVERY emoji: country flags (regional-indicator pairs), keycaps, tag /
+            // ZWJ / skin-tone / variation sequences, and all pictographs.
+            const re = /[\u{1F1E6}-\u{1F1FF}]{2}|[#*0-9]️?⃣|\p{Extended_Pictographic}(?:[\u{E0020}-\u{E007F}]|‍\p{Extended_Pictographic}|[️\u{1F3FB}-\u{1F3FF}])*/gu;
+            function repl(m) {
+                if (/⃣/.test(m)) return m.replace(/[️⃣]/g, ''); // keycap -> keep the number
+                const bare = m.replace(/[️‍⃣\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]/gu, '');
+                if (KEEP.has(bare)) return m;
+                const b0 = [...bare][0];
+                // Resolve whether or not the source carried a VS16 selector or skin tone.
+                const ic = MAP[m] || MAP[bare] || MAP[bare + '️'] || MAP[b0] || MAP[b0 + '️'];
+                return ic ? '<i class="fas ' + ic + ' rg-ico"></i>' : '';
+            }
+            const SEL = '#output .agent_response, #output .sub-questions-heading, #output .sub-question-pill, #reportContainer h1, #reportContainer h2, #reportContainer h3, #reportContainer h4, #reportContainer h5, #reportContainer h6, #reportContainer p, #reportContainer li, #reportContainer td, #reportContainer th, #reportContainer blockquote';
+            function process() {
+                document.querySelectorAll(SEL).forEach((el) => {
+                    if (el.dataset.deemoji === '1' || !el.isConnected) return;
+                    const html = el.innerHTML;
+                    const out = html.replace(re, repl);
+                    if (out !== html) el.innerHTML = out;
+                    el.dataset.deemoji = '1';
+                });
+            }
+            let queued = false;
+            const schedule = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; process(); }); };
+            const obs = new MutationObserver(schedule);
+            ['output', 'reportContainer'].forEach((id) => { const c = document.getElementById(id); if (c) obs.observe(c, { childList: true, subtree: true }); });
+            schedule();
+        })();
+
+        // Keep only professional/technical images in reports. Web-scraped images are
+        // arbitrary; drop square/portrait avatars, cartoon illustrations, tiny icons
+        // and known stock/avatar sources, keep wide screenshots, charts and diagrams.
+        (function () {
+            const BAD = /gravatar|ui-avatars|dicebear|\/avatar|avatar[._-]|cartoon|mascot|sticker|flaticon|freepik|shutterstock|istock|dreamstime|vecteezy|clipart|placeholder|emoji|icon[s]?\//i;
+            function judge(img) {
+                const w = img.naturalWidth, h = img.naturalHeight;
+                if (!w || !h) return;
+                if ((w / h) < 1.25 || w < 260 || h < 130 || BAD.test(img.src)) img.remove();
+            }
+            function scan() {
+                document.querySelectorAll('#selectedImagesContainer img').forEach((img) => {
+                    if (img.dataset.judged === '1') return;
+                    img.dataset.judged = '1';
+                    if (img.complete && img.naturalWidth) judge(img);
+                    else {
+                        img.addEventListener('load', () => judge(img), { once: true });
+                        img.addEventListener('error', () => img.remove(), { once: true });
+                    }
+                });
+            }
+            const c = document.getElementById('selectedImagesContainer');
+            if (c) { new MutationObserver(scan).observe(c, { childList: true }); scan(); }
+        })();
+
+        // Open the report as a document on the LEFT, same page (never a new tab).
+        // Word/Markdown download the real generated file; PDF (the backend can't
+        // render it on Windows) uses the browser's native Save-as-PDF via print CSS.
+        (function () {
+            const viewer = document.getElementById('docViewer');
+            const body = document.getElementById('docViewerBody');
+            const titleEl = document.querySelector('#docViewerTitle span');
+            const dl = document.getElementById('docViewerDownload');
+            const rc = document.getElementById('reportContainer');
+            if (!viewer || !body) return;
+            function openDoc(kind, url, label) {
+                titleEl.textContent = label;
+                var clone = rc.cloneNode(true);
+                clone.querySelectorAll('.report-chart').forEach(function (c) { c.remove(); });
+                body.innerHTML = '<div class="doc-html">' + clone.innerHTML + '</div>';
+                if (kind === 'pdf') {
+                    dl.innerHTML = '<i class="fas fa-print"></i> Save as PDF';
+                    dl.removeAttribute('href');
+                    dl.onclick = (ev) => { ev.preventDefault(); document.body.classList.add('printing-doc'); window.print(); };
+                } else {
+                    dl.innerHTML = '<i class="fas fa-download"></i> Download';
+                    dl.setAttribute('href', url);
+                    dl.onclick = null;
+                }
+                viewer.classList.add('open');
+            }
+            function closeDoc() { viewer.classList.remove('open'); setTimeout(() => { body.innerHTML = ''; }, 400); }
+            document.getElementById('docViewerClose').addEventListener('click', closeDoc);
+            window.addEventListener('afterprint', () => document.body.classList.remove('printing-doc'));
+            const LINKS = [
+                ['downloadLink', 'pdf', 'PDF'], ['downloadLinkTop', 'pdf', 'PDF'],
+                ['downloadLinkWord', 'word', 'Word document'], ['downloadLinkWordTop', 'word', 'Word document'],
+                ['downloadLinkMd', 'md', 'Markdown'], ['downloadLinkMdTop', 'md', 'Markdown']
+            ];
+            const IDSEL = LINKS.map((l) => '#' + l[0]).join(',');
+            LINKS.forEach(([id, kind, label]) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.addEventListener('click', (e) => {
+                    if (!rc || !rc.innerHTML.trim()) return;              // no report yet
+                    const url = el.getAttribute('href');
+                    if (kind !== 'pdf' && (!url || url === '#')) return;  // Word/MD need the real file
+                    e.preventDefault();
+                    openDoc(kind, url, label);
+                });
+            });
+            document.addEventListener('click', (e) => {
+                if (!viewer.classList.contains('open')) return;
+                if (viewer.contains(e.target)) return;
+                if (e.target.closest && e.target.closest(IDSEL)) return;
+                closeDoc();
+            });
+        })();
+
+        // When a report finishes, re-render it from the clean .md file: showdown drops
+        // tables during the token-by-token stream, but the complete .md converts fine.
+        (function () {
+            const rc = document.getElementById('reportContainer');
+            const mdLink = document.getElementById('downloadLinkMd');
+            const bar = document.getElementById('stickyDownloadsBar');
+            if (!rc || !mdLink || !bar || typeof showdown === 'undefined') return;
+            let handled = '';
+            function rerender() {
+                const url = mdLink.getAttribute('href');
+                if (!url || url === '#' || url === handled) return;
+                handled = url;
+                fetch(url).then((r) => r.text()).then((md) => {
+                    if (md && md.trim()) rc.innerHTML = new showdown.Converter({ tables: true, ghCodeBlocks: true, strikethrough: true }).makeHtml(md);
+                }).catch(() => { handled = ''; });
+            }
+            new MutationObserver(() => { if (bar.classList.contains('visible')) { rerender(); setTimeout(rerender, 700); } }).observe(bar, { attributes: true, attributeFilter: ['class'] });
+            if (bar.classList.contains('visible')) rerender();
+        })();
+
+        // Turn report data-tables into charts (real graphs + analytics). Handles both
+        // orientations (items-in-rows AND transposed specs-in-rows); never breaks a report.
+        (function () {
+            const rc = document.getElementById('reportContainer');
+            if (!rc) return;
+            // A cell is numeric only if it STARTS with a number (after optional ~ ≈ $),
+            // so "80 GB" / "$1,999" / "~8,000 GB/s" parse but "HBM3" / "Hopper" do not.
+            const num = (s) => { const m = String(s || '').trim().match(/^[~≈$\s]*(-?\d[\d,]*(?:\.\d+)?)/); return m ? parseFloat(m[1].replace(/,/g, '')) : null; };
+            const PAL = ['#ef4444', '#f59e0b', '#38bdf8', '#a3e635', '#e879f9', '#34d399'];
+            function makeChart(before, labels, series, title) {
+                const wrap = document.createElement('div');
+                wrap.className = 'report-chart';
+                if (title) { const h = document.createElement('div'); h.className = 'report-chart-title'; h.textContent = title; wrap.appendChild(h); }
+                const holder = document.createElement('div'); holder.className = 'report-chart-canvas';
+                const cv = document.createElement('canvas'); holder.appendChild(cv); wrap.appendChild(holder);
+                before.parentNode.insertBefore(wrap, before);
+                new Chart(cv, {
+                    type: 'bar',
+                    data: { labels: labels, datasets: series.map((s, i) => ({ label: s.label, data: s.data, backgroundColor: PAL[i % PAL.length] + 'cc', borderColor: PAL[i % PAL.length], borderWidth: 1, borderRadius: 5 })) },
+                    options: {
+                        responsive: true, maintainAspectRatio: false, animation: { duration: 500 },
+                        plugins: { legend: { display: series.length > 1, labels: { color: '#e5e5e5', font: { family: 'Sora', size: 12 } } } },
+                        scales: { x: { ticks: { color: '#a3a3a3' }, grid: { color: 'rgba(255,255,255,0.06)' } }, y: { ticks: { color: '#a3a3a3' }, grid: { color: 'rgba(255,255,255,0.06)' }, beginAtZero: true } }
+                    }
+                });
+            }
+            function chartify(table) {
+                if (table.dataset.charted === '1' || typeof Chart === 'undefined') return;
+                table.dataset.charted = '1';
+                try {
+                    const rows = [...table.querySelectorAll('tr')];
+                    if (rows.length < 3) return;
+                    const head = [...rows[0].querySelectorAll('th,td')].map((c) => c.innerText.trim());
+                    if (head.length < 2) return;
+                    const body = rows.slice(1).map((r) => [...r.querySelectorAll('td,th')].map((c) => c.innerText.trim())).filter((r) => r.length === head.length);
+                    if (body.length < 2) return;
+                    // A) numeric COLUMNS (items in rows) -> one grouped chart
+                    const colSeries = [];
+                    for (let c = 1; c < head.length; c++) { const nums = body.map((r) => num(r[c])); if (nums.every((n) => n !== null)) colSeries.push({ label: head[c], data: nums }); }
+                    if (colSeries.length) { makeChart(table, body.map((r) => r[0]), colSeries); return; }
+                    // B) numeric ROWS (transposed: specs in rows, items in columns) -> a chart per metric row
+                    const items = head.slice(1);
+                    const numRows = body.filter((r) => r.slice(1).every((c) => num(c) !== null));
+                    numRows.slice(0, 4).forEach((r) => makeChart(table, items, [{ label: r[0], data: r.slice(1).map(num) }], r[0]));
+                } catch (e) { /* keep the table as-is on any error */ }
+            }
+            function scan() { rc.querySelectorAll('table').forEach(chartify); }
+            let q = false;
+            const sched = () => { if (q) return; q = true; requestAnimationFrame(() => { q = false; scan(); }); };
+            new MutationObserver(sched).observe(rc, { childList: true, subtree: true });
+            sched();
+        })();
+    </script>
+</body>
+
+</html>

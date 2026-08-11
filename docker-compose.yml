@@ -1,0 +1,17 @@
+services:
+  raggy:
+    pull_policy: build
+    image: raggy
+    build: ./
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL}
+      LOGGING_LEVEL: INFO
+    volumes:
+      - ${PWD}/my-docs:/usr/src/app/my-docs:rw
+      - ${PWD}/outputs:/usr/src/app/outputs:rw
+      - ${PWD}/logs:/usr/src/app/logs:rw
+    user: root
+    restart: always
+    ports:
+      - 8000:8000
